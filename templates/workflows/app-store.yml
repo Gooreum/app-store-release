@@ -3,7 +3,7 @@
 # 릴리스 커밋은 app-store-release 스킬이 만든다 (https://github.com/Gooreum/app-store-release).
 # 일반 머지는 아래 경로를 건드리지 않으므로 이 워크플로가 돌지 않는다.
 #
-#   빌드 번호가 바뀜          → 아카이브 → 업로드 → 태그 v<버전>-<빌드>
+#   빌드 번호가 바뀜          → 아카이브 → 업로드 → 태그 v<버전>-<빌드> → GitHub 릴리스
 #   fastlane/metadata 바뀜    → 앱 정보 반영
 #   fastlane/screenshots 바뀜 → 스크린샷 교체
 #
@@ -163,15 +163,18 @@ jobs:
         run: bash scripts/app-store/archive-upload.sh
 
       # 업로드가 끝나면 바로 찍는다. 뒤 단계(앱 정보)가 실패해도 같은 빌드를 다시 올리지 않게.
-      - name: 태그
+      - name: 태그·GitHub 릴리스
         if: steps.plan.outputs.build == 'true' && !inputs.dry_run
         env:
           VERSION: ${{ steps.plan.outputs.version }}
           BUILD_NUMBER: ${{ steps.plan.outputs.build_number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$VERSION-$BUILD_NUMBER"
           # 같은 빌드를 다시 돌리면 태그가 이미 있다
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "태그 $tag 있음 — 건너뜀"; else git tag "$tag" && git push origin "$tag"; fi
+          # 업데이트 내용과 지난 태그 이후 커밋으로 GitHub 릴리스를 만든다. 이미 있으면 건너뛴다
+          bash scripts/app-store/github-release.sh "$tag"
 
       - name: 앱 정보·스크린샷
         if: (steps.plan.outputs.metadata == 'true' || steps.plan.outputs.screenshots == 'true') && !inputs.dry_run

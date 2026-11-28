@@ -68,7 +68,7 @@ grep -h "MARKETING_VERSION\|PRODUCT_BUNDLE_IDENTIFIER\|DEVELOPMENT_TEAM" */proje
 
 ```bash
 mkdir -p scripts/app-store fastlane .github/workflows
-cp "$SKILL_DIR"/scripts/{lib,version,release-diff,archive-upload}.sh scripts/app-store/
+cp "$SKILL_DIR"/scripts/{lib,version,release-diff,archive-upload,github-release}.sh scripts/app-store/
 cp "$SKILL_DIR"/templates/fastlane/Fastfile fastlane/Fastfile
 sed -e "s|__BRANCH__|$BRANCH|g" -e "s|__VERSION_FILE__|$VERSION_FILE|g" -e "s|__RUNNER__|$RUNNER|g" \
   "$SKILL_DIR"/templates/workflows/app-store.yml > .github/workflows/app-store.yml
@@ -238,12 +238,13 @@ sleep 5; RUN=$(gh run list --workflow app-store.yml --limit 1 --json databaseId 
 gh run watch "$RUN" --exit-status
 ```
 
-- 성공: 무엇이 올라갔는지(빌드/앱 정보/스크린샷), 태그, 그리고 **심사 제출은 사람이 App Store Connect에서
-  한다**고 보고한다. 빌드는 업로드 뒤 처리에 몇 분~수십 분 걸린다.
+- 성공: 무엇이 올라갔는지(빌드/앱 정보/스크린샷)와 태그를 보고한다. GitHub 릴리스 주소는 `gh release view <태그> --json url -q .url`로 읽어 함께 적는다.
+  **심사 제출은 사람이 App Store Connect에서 한다**고도 알린다. 빌드는 업로드 뒤 처리에 몇 분~수십 분 걸린다.
 - 실패: `gh run view "$RUN" --log-failed | tail -60`을 읽고 원인을 요약한다. 고칠 수 있으면 고치고,
   같은 빌드 번호로 다시 올리지 않는지 확인한 뒤 `gh workflow run app-store.yml -f build=true`처럼 수동 실행한다.
 - 빌드 없이 앱 정보만 바꾼 커밋이면 태그는 생기지 않는다. `workflow_dispatch`로 `build=false`로 다시 돌린 뒤에도
-  마찬가지라, 빌드가 이미 올라가 있으면 태그를 직접 찍어 올린다: `git tag v<버전>-<빌드> <릴리스 커밋> && git push origin v<버전>-<빌드>`.
+  마찬가지라, 빌드가 이미 올라가 있으면 태그를 직접 찍어 올리고 GitHub 릴리스도 만든다:
+  `git tag v<버전>-<빌드> <릴리스 커밋> && git push origin v<버전>-<빌드> && bash scripts/app-store/github-release.sh v<버전>-<빌드>`.
   태그가 없으면 다음 릴리스의 `BASE`(마지막 릴리스 기준점)가 어긋난다.
 - **이전 버전이 심사에 제출돼 있으면(`WAITING_FOR_REVIEW`) 앱 정보·스크린샷 교체가 실패한다**
   (`Can't Delete Screenshot After Submit for review`). deliver가 제출된 버전을 수정 대상으로 잡아 이름을
@@ -277,7 +278,7 @@ Xcode에 로그인된 계정과 키체인의 인증서로 서명하므로 새 �
 4. `bash scripts/app-store/archive-upload.sh` — API 키 환경변수 없이 돌린다(로컬 계정으로 서명). 몇 분 걸리니
    백그라운드로 돌리고 끝을 기다린다. 마지막 줄에 `Upload succeeded`가 있어야 한다.
 5. 앱 정보·스크린샷이 바뀌었으면 `ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=… fastlane metadata version:<버전>`.
-6. 태그를 직접 찍는다: `git tag v<버전>-<빌드> origin/main && git push origin v<버전>-<빌드>`.
+6. 태그를 직접 찍고 GitHub 릴리스를 만든다: `git tag v<버전>-<빌드> origin/main && git push origin v<버전>-<빌드> && bash scripts/app-store/github-release.sh v<버전>-<빌드>`.
 
 ### Xcode Cloud
 
@@ -318,9 +319,14 @@ Xcode Cloud 자체 빌드 번호를 쓴다(Apple 문서 "Setting the next build 
 2. `bash scripts/app-store/xcode-cloud.sh run main` — 끝날 때까지 지켜보고, 실패하면 액션 오류와 `ci_*` 로그
    끝부분을 보여 준다(전체 `build/xcode-cloud/`). Xcode Cloud는 GitHub의 main 끝 커밋을 빌드한다.
 3. 앱 정보·스크린샷은 이 Mac에서 fastlane으로 올린다(API 호출만, 빌드 없음).
-4. 업로드가 성공했으면 태그를 직접 찍는다(워크플로가 하던 일): `git tag v<버전>-<빌드> && git push origin v<버전>-<빌드>`.
+4. 업로드가 성공했으면 태그를 직접 찍고 GitHub 릴리스를 만든다(워크플로가 하던 일): `git tag v<버전>-<빌드> && git push origin v<버전>-<빌드> && bash scripts/app-store/github-release.sh v<버전>-<빌드>`.
 
 ## 참고
+
+- GitHub 릴리스: 올린 빌드마다 태그 `v<버전>-<빌드>`로 릴리스가 생긴다. 노트는 그 커밋의 `release_notes.txt`(언어마다)와 지난 태그 이후 커밋이다.
+  릴리스가 없는 지난 태그까지 만들려면 `bash scripts/app-store/github-release.sh --backfill`. 릴리스를 못 만들어도 업로드는 실패로 치지 않는다.
+- 이미 설치한 저장소에 `scripts/app-store/github-release.sh`가 없으면 릴리스 모드 0단계에서 이 스킬의 파일을 복사하고,
+  워크플로의 "태그" 단계를 `templates/workflows/app-store.yml`의 "태그·GitHub 릴리스" 단계로 바꾼다(릴리스 커밋과 함께 커밋한다).
 
 - 서명만 확인: `gh workflow run app-store.yml -f build=true -f dry_run=true`
 - 앱 정보를 App Store Connect 값으로 다시 맞추기: 설정 5단계의 `fastlane pull_metadata`
